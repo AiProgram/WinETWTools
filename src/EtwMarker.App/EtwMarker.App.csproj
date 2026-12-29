@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>EtwMarker.App</RootNamespace>
+    <AssemblyName>EtwMarker</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>1.1.1</Version>
+    <Product>ETW 复现标记</Product>
+    <AssemblyTitle>ETW Marker</AssemblyTitle>
+    <Description>通过全局快捷键向 Windows ETW Trace 写入自定义结构化标记。</Description>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\EtwMarker.Core\EtwMarker.Core.csproj" />
+  </ItemGroup>
+</Project>

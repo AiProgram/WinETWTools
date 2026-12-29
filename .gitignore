@@ -1,0 +1,8 @@
+**/bin/
+**/obj/
+.vs/
+*.user
+.test-temp/
+.experiments/
+.release-work/
+dist/

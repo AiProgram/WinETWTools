@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  仅采集 EtwMarker 默认 Provider 的 WPR 配置，不开启 CPU/磁盘等内核记录，额外开销很低。
+  默认 Provider：{8f2c1f3e-6a0b-4c1d-9e2f-1a2b3c4d5e6f}，Keywords=0x1。
+  使用自定义 Provider 时，把 Name / Keyword 替换为界面显示的值。
+  以管理员身份运行：
+    wpr -start EtwMarker.wprp -filemode
+    wpr -stop C:\traces\etwmarkers.etl
+-->
+<WindowsPerformanceRecorder
+    Version="1.0"
+    Author="EtwMarker"
+    Comments="Capture only the EtwMarker custom ETW provider"
+    Company="EtwMarker"
+    Copyright="EtwMarker">
+  <Profiles>
+    <EventCollector Id="EventCollector_EtwMarker" Name="EtwMarker Event Collector">
+      <BufferSize Value="64" />
+      <Buffers Value="16" />
+    </EventCollector>
+
+    <EventProvider Id="EventProvider_EtwMarker" Name="8f2c1f3e-6a0b-4c1d-9e2f-1a2b3c4d5e6f" Level="5">
+      <Keywords>
+        <Keyword Value="0x1" />
+      </Keywords>
+    </EventProvider>
+
+    <Profile
+        Id="EtwMarker.Verbose.File"
+        Name="EtwMarker"
+        Description="ETW markers emitted by EtwMarker"
+        DetailLevel="Verbose"
+        LoggingMode="File">
+      <Collectors>
+        <EventCollectorId Value="EventCollector_EtwMarker">
+          <EventProviders>
+            <EventProviderId Value="EventProvider_EtwMarker" />
+          </EventProviders>
+        </EventCollectorId>
+      </Collectors>
+    </Profile>
+  </Profiles>
+</WindowsPerformanceRecorder>
