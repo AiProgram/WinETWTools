@@ -1,4 +1,6 @@
 using System.Diagnostics.Tracing;
+using System.Reflection;
+using System.Runtime.ExceptionServices;
 
 namespace EtwMarker.Core;
 
@@ -17,7 +19,10 @@ public enum EmitOutcome
 /// </summary>
 public sealed class EtwMarkerEmitter : IDisposable
 {
-    private readonly DynamicEventSource _source;
+    private static readonly MethodInfo OpenGenericWriteMethod = FindGenericWriteMethod();
+
+    private readonly EventSource _source;
+    private readonly EventSourceOptions _options;
     private bool _disposed;
 
     public EtwMarkerEmitter(ProviderSettings provider)
@@ -34,7 +39,15 @@ public sealed class EtwMarkerEmitter : IDisposable
         }
 
         Provider = provider with { Name = provider.Name.Trim() };
-        _source = new DynamicEventSource(Provider.Name, Provider.Guid, Provider.Keywords);
+        _options = new EventSourceOptions
+        {
+            Level = EventLevel.Informational,
+            Keywords = (EventKeywords)Provider.Keywords,
+        };
+        _source = DynamicEventSourceFactory.Create(
+            Provider.Name,
+            Provider.Guid,
+            OnSourceEventCommand);
     }
 
     public ProviderSettings Provider { get; }
@@ -43,11 +56,7 @@ public sealed class EtwMarkerEmitter : IDisposable
     /// ETW 会话启用/停用此 Provider 时触发（由 EventSource.OnEventCommand 通知）。
     /// 回调可能来自 ETW 线程，订阅方应切回自己的 UI 线程再访问界面。
     /// </summary>
-    public event EventHandler? EmissionAvailabilityChanged
-    {
-        add => _source.AvailabilityChanged += value;
-        remove => _source.AvailabilityChanged -= value;
-    }
+    public event EventHandler? EmissionAvailabilityChanged;
 
     /// <summary>
     /// 是否有 ETW 会话以足够的 Level 和匹配的 Keywords 订阅了当前 Provider。
@@ -81,7 +90,7 @@ public sealed class EtwMarkerEmitter : IDisposable
             return EmitOutcome.NoListener;
         }
 
-        _source.EmitMarker(eventName, label, payload);
+        WriteMarker(eventName, label, payload);
         return EmitOutcome.Sent;
     }
 
@@ -96,44 +105,54 @@ public sealed class EtwMarkerEmitter : IDisposable
         _source.Dispose();
     }
 
-    private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
-
-    /// <summary>
-    /// .NET 11 的 EventSource 支持运行时传入 Provider 名称、GUID；
-    /// Write(eventName, options, data) 让事件名及字段来自运行时配置，而无需为每条事件写一个方法。
-    /// </summary>
-    private sealed class DynamicEventSource : EventSource
+    private void OnSourceEventCommand(EventSource source, EventCommandEventArgs command)
     {
-        private readonly EventSourceOptions _options;
-
-        // 注意：这里用字段而不是事件。EventSource 会反射派生的公开成员，
-        // 公开事件生成的 add/remove 访问器会被误当作 ETW 事件方法，导致 EventHandler 被当作不支持的 payload 类型。
-        public EventHandler? AvailabilityChanged;
-
-        public DynamicEventSource(string name, Guid guid, ulong keywords)
-            : base(name, guid)
+        if (command.Command is EventCommand.Enable or EventCommand.Disable)
         {
-            _options = new EventSourceOptions
-            {
-                Level = EventLevel.Informational,
-                Keywords = (EventKeywords)keywords,
-            };
-        }
-
-        [NonEvent]
-        protected override void OnEventCommand(EventCommandEventArgs command)
-        {
-            base.OnEventCommand(command);
-            if (command.Command is EventCommand.Enable or EventCommand.Disable)
-            {
-                AvailabilityChanged?.Invoke(this, EventArgs.Empty);
-            }
-        }
-
-        public void EmitMarker(string eventName, string label, string payload)
-        {
-            // 字段名直接成为 ETW 的 payload 字段名。每次都是同一个匿名类型与顺序。
-            Write(eventName, _options, new { label, payload });
+            EmissionAvailabilityChanged?.Invoke(this, EventArgs.Empty);
         }
     }
+
+    private void WriteMarker(string eventName, string label, string payload)
+    {
+        // 匿名类型的只读属性名直接成为 ETW payload 字段名；所有事件保持同一结构和顺序。
+        var data = new { label, payload };
+        try
+        {
+            // EventSource.Write<T>(eventName, options, data) 是公开的自描述 API；
+            // .NET 8 没有运行时名称/GUID 的公共构造函数，因此反射调用这个泛型方法。
+            OpenGenericWriteMethod
+                .MakeGenericMethod(data.GetType())
+                .Invoke(_source, [eventName, _options, data]);
+        }
+        catch (TargetInvocationException exception) when (exception.InnerException is not null)
+        {
+            ExceptionDispatchInfo.Capture(exception.InnerException).Throw();
+            throw;
+        }
+    }
+
+    private static MethodInfo FindGenericWriteMethod()
+    {
+        var candidates = typeof(EventSource)
+            .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .Where(method => method.Name == "Write" && method.IsGenericMethodDefinition)
+            .Where(method =>
+            {
+                var parameters = method.GetParameters();
+                return parameters.Length == 3 &&
+                       parameters[0].ParameterType == typeof(string) &&
+                       parameters[1].ParameterType == typeof(EventSourceOptions) &&
+                       parameters[2].ParameterType.IsGenericParameter;
+            })
+            .ToArray();
+
+        return candidates.Length == 1
+            ? candidates[0]
+            : throw new MissingMethodException(
+                typeof(EventSource).FullName,
+                "Write<T>(string, EventSourceOptions, T)");
+    }
+
+    private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
 }

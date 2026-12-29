@@ -8,13 +8,14 @@
 - 所有配置都可选自定义：Provider 名称、GUID、Keywords，事件显示名、ETW 事件名、快捷键、附加文本。
 - 最多 32 条事件，每条有独立全局快捷键；按住不会连发，触发时不会抢占目标窗口焦点。
 - 使用 .NET 内置 `EventSource` 发送自描述 ETW 事件，不需要 `mc.exe`、manifest 安装或第三方库。
+- 目标框架为 **.NET 8**（`net8.0-windows`）：可在 .NET 8 及更高版本的 Desktop Runtime 上运行，不再要求 .NET 11。
 - **适配现有 xperf 采集脚本**：主界面常驻显示 xperf Provider 标识，实时显示是否已有匹配的采集会话连接；自定义 Provider 后标识同步更新。
 - 纯 WPF 内置控件、无定时器、无轮询、无后台扫描、只保留每行最近一次操作状态；无任何 NuGet 运行时依赖。
 
 ## 环境要求
 
 - Windows 10/11。
-- [.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0)（运行已发布程序）；从源码构建还需要 .NET 11 SDK。
+- [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) 或更高版本的 Desktop Runtime（运行已发布程序）；从源码构建需要 .NET 8 SDK 或能够面向 `net8.0-windows` 的更新 SDK。
 - 只有**启动/停止 ETW 采集**需要管理员权限；标记工具本身以普通用户权限运行（`asInvoker`）。
 
 ## 下载
@@ -25,10 +26,10 @@ GitHub 仓库：[AiProgram/WinETWTools](https://github.com/AiProgram/WinETWTools
 
 | 平台 | 发布产物 | 运行时要求 |
 |---|---|---|
-| Windows ARM64 | [EtwMarker-1.1.1-win-arm64.zip](https://github.com/AiProgram/WinETWTools/releases/download/v1.1.1/EtwMarker-1.1.1-win-arm64.zip) | [.NET 11 Desktop Runtime (ARM64)](https://dotnet.microsoft.com/download/dotnet/11.0) |
-| Windows x64 | [EtwMarker-1.1.1-win-x64.zip](https://github.com/AiProgram/WinETWTools/releases/download/v1.1.1/EtwMarker-1.1.1-win-x64.zip) | [.NET 11 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/11.0) |
+| Windows ARM64 | [EtwMarker-1.2.0-win-arm64.zip](https://github.com/AiProgram/WinETWTools/releases/download/v1.2.0/EtwMarker-1.2.0-win-arm64.zip) | [.NET 8 Desktop Runtime (ARM64)](https://dotnet.microsoft.com/download/dotnet/8.0) 或更高 ARM64 版本 |
+| Windows x64 | [EtwMarker-1.2.0-win-x64.zip](https://github.com/AiProgram/WinETWTools/releases/download/v1.2.0/EtwMarker-1.2.0-win-x64.zip) | [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0) 或更高 x64 版本 |
 
-两个产物都是框架依赖版（framework-dependent），不内置 .NET 运行时；Windows 11 ARM64 上的 x64 模拟环境请选择 x64 包并安装 x64 Desktop Runtime。
+两个产物都是框架依赖版（framework-dependent），不内置 .NET 运行时。应用配置了 `RollForward=Major`：机器上装有 .NET 8、9、10 或 11 的对应架构 Desktop Runtime 任意一个即可运行，优先使用 .NET 8。Windows 11 ARM64 上的 x64 模拟环境请选择 x64 包并安装 x64 Desktop Runtime。
 
 ## 快速开始：接入 `catchWindowsVMPerf.bat` 的 xperf 采集
 
@@ -248,12 +249,12 @@ logman stop EtwMarkerTrace -ets
 .\publish.ps1 -Runtime win-arm64 -Output dist\EtwMarker-arm64
 .\publish.ps1 -Runtime win-x64   -Output dist\EtwMarker-x64
 
-# 在哪种机器上运行，就需要安装哪种架构的 .NET 11 Desktop Runtime
+# 在哪种机器上运行，就需要对应架构的 .NET 8 或更高版本 Desktop Runtime
 ```
 
 ### 测试套件
 
-测试项目 [tests/EtwMarker.Tests](tests/EtwMarker.Tests) 是**零第三方依赖**的自包含单元测试可执行程序（当前环境无法连接 NuGet，因此没有引入 xUnit/MSTest 包）。它自动发现带 `[Test]` 的方法、逐个隔离执行、汇总耗时并以进程退出码表示成功/失败。当前共 **62 项**，全部通过，耗时约 0.17 秒，覆盖：
+测试项目 [tests/EtwMarker.Tests](tests/EtwMarker.Tests) 是**零第三方依赖**的自包含单元测试可执行程序（没有引入 xUnit/MSTest 等测试包）。它自动发现带 `[Test]` 的方法、逐个隔离执行、汇总耗时并以进程退出码表示成功/失败。当前共 **62 项**，全部通过，耗时约 0.3 秒，覆盖：
 
 - **默认值**：固定 Provider 名称/GUID/Keywords、四条默认事件内容、每次返回独立可变实例。
 - **Provider/事件校验**：名称语法与边界长度、空 GUID、Keywords 范围；事件数量上下限、ID 重复、显示名、事件名语法、payload 长度、控制字符、快捷键格式与规范化后重复检测等。
@@ -269,6 +270,7 @@ logman stop EtwMarkerTrace -ets
 - 编译 0 警告、0 错误；62/62 单元测试通过。
 - 真实启动 WPF 窗口并检查了开发机 150% DPI 下的布局（最终 PNG 为 1050×1035 物理像素）：按钮发送、真实键盘输入全局快捷键（仅对应事件行更新）、设置窗口修改 Provider/事件/快捷键、无效 Keywords 被拦截、取消不生效、应用后配置写入并可跨重启恢复、剪贴板命令随自定义配置变化。v1.1 界面还实测了常驻的 xperf 标识与“未连接采集”徽标、复制默认标识，以及把 Provider 改为自定义 GUID/Keywords `0x2A` 后界面与剪贴板立即更新。快捷键独占注册与占用错误码由单元测试中的真实 `RegisterHotKey` 调用验证；绿色“已连接采集”的状态切换路径由 `EventListener` 的启用/停用回调单元测试验证。
 - 根据真实管理员 xperf 运行的反馈修正了 v1.1.1：带花括号的 `{GUID}:0x1:5` 会被 xperf 拒绝并返回负 HRESULT。现在标识改为不带花括号的 `8f2c1f3e-6a0b-4c1d-9e2f-1a2b3c4d5e6f:0x1:5`；非管理员探针下该写法已进入权限检查（0x5 Access Denied），而带花括号版本在同样位置即报格式错误（0x3ec）。`catchWindowsVMPerf.bat` 同时改用 `if not "%ERRORLEVEL%"=="0"`，演练确认能正确拦截负 HRESULT，失败时不会误打印 marker 已启用。
+- v1.2.0 降级验证：用 .NET SDK 11 面向 `net8.0` / `net8.0-windows` 编译 0 警告，并在实际的 .NET 8.0.34 ARM64 运行时（非 .NET 11）上跑完 62/62 单元测试；动态生成的自定义 Provider 名称/GUID、自描述事件、Keywords/Level 过滤、启用/停用通知全部通过。WPF 窗口也在 .NET 8 运行时下实际启动并点击“发送”验证，不再需要 .NET 11。
 - 当前会话不是管理员，`logman`/`wpr` 拒绝启动 ETW 会话，因此**没有在本机实际产出一个包含本工具事件的 ETL 并在 WPA 中打开**；ETW 内核态落盘由 Windows 标准 ETW 机制负责，WPR 配置已能被 WPR 解析到 profile 名称。首次使用请在有管理员权限的终端按“快速开始”验证一次贵环境的采集链路。
 
 ## 项目结构
@@ -298,5 +300,6 @@ EtwMarker/
 
 - 只做“标记”这一件事：不内置抓包、不常驻托盘、不开机自启、不保存事件历史；采集由外部 xperf（如 `CatchUser`）、logman 或 WPR 会话负责，工具退出即停止响应热键、释放 ETW Provider。
 - 先启动采集端时，ETW 会按 GUID/Keywords/Level 实时启用 Provider；后启动采集端也可行。界面通过 `EventSource.OnEventCommand` 的启用/停用通知即时刷新徽标，并通过 `EventSource.IsEnabled(Informational, keywords)` 判断当前是否真有匹配订阅，避免没有采集时误报“已成功写入 trace”。
-- 动态 Provider 身份依赖 .NET 11 公开的 `EventSource(string eventSourceName, Guid eventSourceGuid)`；事件名与字段通过自描述 `Write(eventName, options, data)` 发出，所以新增事件只改配置，不需要重新编译或安装 manifest。
+- 动态 Provider 身份：.NET 8 的 `EventSource` 没有可在运行时传入名称/GUID 的公共构造函数，因此 v1.2.0 使用内置 `System.Reflection.Emit` 在内存中生成一个极小的 `EventSource` 子类，通过 `EventSourceAttribute(Name, Guid)` 传入配置，并重写 `OnEventCommand` 转发采集状态通知；不落盘、不依赖第三方库。事件名与字段仍通过公开的自描述 `Write(eventName, options, data)` 发出，所以新增事件只改配置，不需要重新编译或安装 manifest。
+- v1.2.0 将 `TargetFramework` 从 `net11.0-windows` 降为 `net8.0-windows`，并启用 `RollForward=Major`；64 位与 ARM64 产物分别发布。降级只改变了 Provider 的动态构造方式，ETW 事件名、字段和采集标识完全不变。
 - 资源占用：空闲时无定时器/后台线程，实测本机 Windows ARM64、150% DPI 下稳定后约 110 MB 工作集、约 80 MB 私有内存、启动后空闲 CPU 基本为 0；这些数值随 .NET 运行时版本、架构和显示缩放变化。若需要重负载长时间抓取，请用专业性能工具并在复现结束后关闭本工具。

@@ -7,7 +7,7 @@ param(
     [string]$Output = 'dist\EtwMarker',
 
     # 留空表示当前 SDK 架构；发布其他架构时使用 win-arm64 / win-x64。
-    # 产物为框架依赖版，目标机器需要安装对应架构的 .NET 11 Desktop Runtime。
+    # 产物为框架依赖版，目标机器需要安装对应架构的 .NET 8（或更高）Desktop Runtime。
     [ValidateSet('', 'win-arm64', 'win-x64')]
     [string]$Runtime = ''
 )

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net11.0-windows</TargetFramework>
+    <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <RootNamespace>EtwMarker.App</RootNamespace>
     <AssemblyName>EtwMarker</AssemblyName>
@@ -9,7 +9,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.1.1</Version>
+    <Version>1.2.0</Version>
+    <!-- 面向 .NET 8；若目标机器只装了更高主版本（如 .NET 10/11）的 Desktop Runtime，也允许前滚运行。 -->
+    <RollForward>Major</RollForward>
     <Product>ETW 复现标记</Product>
     <AssemblyTitle>ETW Marker</AssemblyTitle>
     <Description>通过全局快捷键向 Windows ETW Trace 写入自定义结构化标记。</Description>
