@@ -13,6 +13,11 @@ public partial class App : Application
 
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
+        if (MainWindow is EtwMarker.App.MainWindow window)
+        {
+            window.Logger.Error("App", "Unhandled dispatcher exception", e.Exception);
+        }
+
         // 保留应用状态，向用户显示可读错误；不把异常静默吞掉。
         MessageBox.Show(
             "ETW 复现标记遇到未处理的错误：\r\n\r\n" + e.Exception.Message,

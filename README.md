@@ -10,6 +10,7 @@
 - 使用 .NET 内置 `EventSource` 发送自描述 ETW 事件，不需要 `mc.exe`、manifest 安装或第三方库。
 - 目标框架为 **.NET 8**（`net8.0-windows`）：可在 .NET 8 及更高版本的 Desktop Runtime 上运行，不再要求 .NET 11。
 - **适配现有 xperf 采集脚本**：主界面常驻显示 xperf Provider 标识，实时显示是否已有匹配的采集会话连接；自定义 Provider 后标识同步更新。
+- **必要日志落盘**：启动/退出、配置、热键、采集连接变化、每次标记触发及结果、异常写入本地日志；有大小上限与自动滚动，不依赖 ETW 会话，可作为轻量定位手段。
 - 纯 WPF 内置控件、无定时器、无轮询、无后台扫描、只保留每行最近一次操作状态；无任何 NuGet 运行时依赖。
 
 ## 环境要求
@@ -26,8 +27,8 @@ GitHub 仓库：[AiProgram/WinETWTools](https://github.com/AiProgram/WinETWTools
 
 | 平台 | 发布产物 | 运行时要求 |
 |---|---|---|
-| Windows ARM64 | [EtwMarker-1.2.0-win-arm64.zip](https://github.com/AiProgram/WinETWTools/releases/download/v1.2.0/EtwMarker-1.2.0-win-arm64.zip) | [.NET 8 Desktop Runtime (ARM64)](https://dotnet.microsoft.com/download/dotnet/8.0) 或更高 ARM64 版本 |
-| Windows x64 | [EtwMarker-1.2.0-win-x64.zip](https://github.com/AiProgram/WinETWTools/releases/download/v1.2.0/EtwMarker-1.2.0-win-x64.zip) | [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0) 或更高 x64 版本 |
+| Windows ARM64 | [EtwMarker-1.3.0-win-arm64.zip](https://github.com/AiProgram/WinETWTools/releases/download/v1.3.0/EtwMarker-1.3.0-win-arm64.zip) | [.NET 8 Desktop Runtime (ARM64)](https://dotnet.microsoft.com/download/dotnet/8.0) 或更高 ARM64 版本 |
+| Windows x64 | [EtwMarker-1.3.0-win-x64.zip](https://github.com/AiProgram/WinETWTools/releases/download/v1.3.0/EtwMarker-1.3.0-win-x64.zip) | [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0) 或更高 x64 版本 |
 
 两个产物都是框架依赖版（framework-dependent），不内置 .NET 运行时。应用配置了 `RollForward=Major`：机器上装有 .NET 8、9、10 或 11 的对应架构 Desktop Runtime 任意一个即可运行，优先使用 .NET 8。Windows 11 ARM64 上的 x64 模拟环境请选择 x64 包并安装 x64 Desktop Runtime。
 
@@ -231,6 +232,57 @@ logman stop EtwMarkerTrace -ets
 
 应用的做法是：每次按键/点击只调用一次发射器的 `Write`，ETW 在写入时打上自己的精确时间戳；工具不采集应用自身耗时、不缓冲批量事件，也不修改任何其他模块的 ETW 发射。
 
+## 日志落盘：轻量定位与工具自身排查
+
+从 v1.3.0 开始，工具把必要运行信息追加写入本地 UTF-8 文本日志。日志独立于 ETW：没有启动 WPR/logman/xperf 会话时，仍能看到工具是否启动、配置/快捷键是否生效、在什么时刻触发了哪条标记，以及为什么标记没有进入 trace。它不是 ETW 的替代品，而是更轻量的第一层定位和采集链路排查手段。
+
+### 写到哪里
+
+日志目录按以下顺序解析，文件名为 `EtwMarker.log`：
+
+1. 环境变量 `ETWMARKER_LOG_DIR` 指定的目录（自动绝对化；适合重定向到自己的诊断目录）。
+2. `%LOCALAPPDATA%\EtwMarker\logs\EtwMarker.log`（该目录实际可创建、可写时）。
+3. 程序所在目录的 `logs\EtwMarker.log`（便携/受限环境回退；本次开发机上即走此路径）。
+4. 以上均不可写时回退到 `%TEMP%\EtwMarker\logs\EtwMarker.log`。
+
+主界面就绪状态的鼠标提示会显示当前日志文件路径。若启动时日志落盘已失败，底部状态会显示“日志文件写入失败”，鼠标悬停可看到路径和错误；ETW 标记、热键和配置功能不受影响，不会因为磁盘/权限问题崩溃。
+
+### 记录什么
+
+每条一行，含本地时间与 UTC 偏移（毫秒）、级别、类别、事件和 `key=value` 字段。字符串字段用双引号包裹，内部的反斜杠、双引号、CR/LF 等做转义，保证异常堆栈也不会把一行拆成多行。
+
+| 类别 | 级别 | 记录时机与主要字段 |
+|---|---|---|
+| `App` | INFO / ERROR | 启动（版本、运行时、系统版本、PID、日志路径）、正常退出（PID）、未处理的 UI 异常 |
+| `Config` | INFO / WARN / ERROR | 启动时从默认值或文件加载（路径、Provider、事件数）、读取/保存失败、应用成功（是否切换 Provider、事件数） |
+| `Emitter` | INFO / ERROR | Provider 创建；切换 Provider 失败并恢复旧运行时的原因 |
+| `Collector` | INFO / WARN | 匹配采集会话从未知/未连接到已连接，或从已连接到未连接（含 Provider GUID、Keywords、前后状态） |
+| `Hotkey` | INFO / WARN | 每条全局快捷键注册成功（事件名、组合键、ID）或失败（Win32 错误码、原因、备用按钮仍可用） |
+| `Marker` | INFO / WARN / ERROR | 每次触发标记：`via=hotkey/button`、事件 ID/ETW 事件名、`label`、`payload`、结果 `Sent` / `NoListener` / 异常 |
+| `CaptureGuide` | INFO / WARN | 从界面复制 xperf 标识或 logman 命令成功/失败（用于确认用户实际复制的是哪一版采集标识） |
+
+`Marker` 行同时是一种轻量标记流水：`outcome="Sent"` 表示已交给匹配的 ETW 会话，`outcome="NoListener"` 表示当时没有采集端、事件**没有进入 trace**，`via` 可区分全局快捷键和界面按钮。日志不会记录连续按键内容、剪贴板全量内容或网络数据；但 `label`、`payload` 按用户配置原样落盘，可能包含用例编号等业务信息，请按普通诊断日志管理。
+
+实际写出的示例（路径和 PID 随运行变化）：
+
+```text
+2026-12-29T22:32:17.674+08:00 [INFO] App: Started version="1.3.0" runtime="11.0.0" os="Microsoft Windows NT 10.0...." processId=10188 logFile="...\\logs\\EtwMarker.log"
+2026-12-29T22:32:17.683+08:00 [INFO] Config: Loaded source="built-in defaults" path="...\\EtwMarker.config.json" providerName="EtwMarker-Repro" providerGuid="8f2c1f3e-6a0b-4c1d-9e2f-1a2b3c4d5e6f" keywords="0x1" events=4
+2026-12-29T22:32:17.696+08:00 [WARN] Collector: No matching ETW session; triggered markers will not be recorded connected=false previous="unknown" providerName="EtwMarker-Repro" providerGuid="8f2c1f3e-6a0b-4c1d-9e2f-1a2b3c4d5e6f" keywords="0x1"
+2026-12-29T22:32:17.908+08:00 [INFO] Hotkey: Registered eventName="DragStart" shortcut="Ctrl+Alt+1" id=1
+2026-12-29T22:32:34.643+08:00 [WARN] Marker: Triggered but not recorded: no matching ETW session via="button" eventId="drag-start" eventName="DragStart" label="拖动开始" payload="drag" outcome="NoListener"
+2026-12-29T22:32:35.074+08:00 [INFO] CaptureGuide: Copied xperf provider spec spec="8f2c1f3e-6a0b-4c1d-9e2f-1a2b3c4d5e6f:0x1:5"
+2026-12-29T22:32:35.528+08:00 [INFO] App: Stopped processId=10188
+```
+
+### 大小、轮转与可靠性
+
+- 每次写入以追加方式打开文件、写完整一行后立即刷新并关闭，不常驻句柄、不缓冲丢日志，可用文本编辑器、`Get-Content -Wait` 或 `tail` 实时查看。
+- 单文件上限 **2 MiB**，最多保留 **4 个文件**：当前 `EtwMarker.log` 与 `EtwMarker.log.1`、`.2`、`.3`，合计最多约 **8 MiB**；超过上限时自动滚动覆盖最旧备份。可用 `ETWMARKER_LOG_DIR` 改变位置，如需清理可直接删除旧文件。
+- 单条超大记录（例如特别长的异常堆栈）仍会完整写入，下一次写入时再按上限滚动，避免丢失关键错误。
+- 写入使用进程内锁串行化，多个线程同时记录不会交错半行。日志失败只记录在内存 `LastError`/失败计数并提示界面，不抛出到热键、ETW 或配置流程。
+- 日志实现是 Core 内置的轻量类，无第三方日志包、无后台日志线程、无定时器；不增加常态 CPU 轮询。
+
 ## 构建、发布与测试
 
 ```powershell
@@ -254,7 +306,7 @@ logman stop EtwMarkerTrace -ets
 
 ### 测试套件
 
-测试项目 [tests/EtwMarker.Tests](tests/EtwMarker.Tests) 是**零第三方依赖**的自包含单元测试可执行程序（没有引入 xUnit/MSTest 等测试包）。它自动发现带 `[Test]` 的方法、逐个隔离执行、汇总耗时并以进程退出码表示成功/失败。当前共 **62 项**，全部通过，耗时约 0.3 秒，覆盖：
+测试项目 [tests/EtwMarker.Tests](tests/EtwMarker.Tests) 是**零第三方依赖**的自包含单元测试可执行程序（没有引入 xUnit/MSTest 等测试包）。它自动发现带 `[Test]` 的方法、逐个隔离执行、汇总耗时并以进程退出码表示成功/失败。当前共 **73 项**，全部通过，耗时约 0.4 秒，覆盖：
 
 - **默认值**：固定 Provider 名称/GUID/Keywords、四条默认事件内容、每次返回独立可变实例。
 - **Provider/事件校验**：名称语法与边界长度、空 GUID、Keywords 范围；事件数量上下限、ID 重复、显示名、事件名语法、payload 长度、控制字符、快捷键格式与规范化后重复检测等。
@@ -262,15 +314,17 @@ logman stop EtwMarkerTrace -ets
 - **热键**：修饰键/虚拟键数值与 Win32 一致；大小写、别名、空白、规范顺序；全部字母/数字/F1–F24 与常用导航键；非法组合拒绝；值相等性；真实调用 `user32!RegisterHotKey` 验证独占性、错误码 1409、注销后可重新注册等。
 - **ETW 发射器（进程内 `EventListener` 真实捕获）**：默认与自定义 Provider 名称/GUID；自定义 Keywords（含 0x2、0x10、0x2A 和变更后重建）；事件名、Informational 级别、payload 字段名/顺序/中文/空值；多条事件按序到达且同名事件可重复发送；无监听返回 `NoListener`；监听释放后的状态；Keywords 不匹配或只订阅 Warning 及以上时不会误报已发送；同一身份注销后可重建；释放后拒绝使用；非法构造参数；采集端启用/停用 Provider 时通过 `EmissionAvailabilityChanged` 实时通知界面（不依赖轮询）。
 - **采集命令与标识生成**：logman 默认/自定义 GUID 与 Keywords、停止命令；xperf 标识 `GUID:0xKeywords:5`（明确验证 GUID 不带花括号，避免 xperf `0x3ec`）、可直接追加到 `PROVIDERS` 的批处理赋值语句（默认和自定义 Provider）；非法 Provider 拒绝。
+- **日志落盘（v1.3.0 新增 11 项）**：UTF-8 无 BOM 文本与 CRLF、时间和字段格式、中文原样落盘、引号/反斜杠/换行与异常堆栈转义、追加模式、按大小滚动及备份代数上限、单文件模式、超长单行不丢弃、8 路并发 200 条不交错、不可写目录不抛异常且不影响调用方、非法参数、日志路径优先级与环境变量覆盖。
 
 测试不使用真实管理员 ETW 会话；ETW 发射通过 .NET `EventListener` 订阅同一 `EventSource` 并检查实际派发的事件元数据与 payload。全局热键测试用当前测试线程注册，不改动其他窗口。
 
 ### 本次实际验证范围
 
-- 编译 0 警告、0 错误；62/62 单元测试通过。
+- 编译 0 警告、0 错误；73/73 单元测试通过。当前机器只有 .NET 11 运行时，测试通过 `RollForward=Major` 在 11.0.0 上执行；目标框架仍为 `net8.0` / `net8.0-windows`。
 - 真实启动 WPF 窗口并检查了开发机 150% DPI 下的布局（最终 PNG 为 1050×1035 物理像素）：按钮发送、真实键盘输入全局快捷键（仅对应事件行更新）、设置窗口修改 Provider/事件/快捷键、无效 Keywords 被拦截、取消不生效、应用后配置写入并可跨重启恢复、剪贴板命令随自定义配置变化。v1.1 界面还实测了常驻的 xperf 标识与“未连接采集”徽标、复制默认标识，以及把 Provider 改为自定义 GUID/Keywords `0x2A` 后界面与剪贴板立即更新。快捷键独占注册与占用错误码由单元测试中的真实 `RegisterHotKey` 调用验证；绿色“已连接采集”的状态切换路径由 `EventListener` 的启用/停用回调单元测试验证。
 - 根据真实管理员 xperf 运行的反馈修正了 v1.1.1：带花括号的 `{GUID}:0x1:5` 会被 xperf 拒绝并返回负 HRESULT。现在标识改为不带花括号的 `8f2c1f3e-6a0b-4c1d-9e2f-1a2b3c4d5e6f:0x1:5`；非管理员探针下该写法已进入权限检查（0x5 Access Denied），而带花括号版本在同样位置即报格式错误（0x3ec）。`catchWindowsVMPerf.bat` 同时改用 `if not "%ERRORLEVEL%"=="0"`，演练确认能正确拦截负 HRESULT，失败时不会误打印 marker 已启用。
-- v1.2.0 降级验证：用 .NET SDK 11 面向 `net8.0` / `net8.0-windows` 编译 0 警告，并在实际的 .NET 8.0.34 ARM64 运行时（非 .NET 11）上跑完 62/62 单元测试；动态生成的自定义 Provider 名称/GUID、自描述事件、Keywords/Level 过滤、启用/停用通知全部通过。WPF 窗口也在 .NET 8 运行时下实际启动并点击“发送”验证，不再需要 .NET 11。
+- v1.2.0 降级验证：用 .NET SDK 11 面向 `net8.0` / `net8.0-windows` 编译 0 警告，并在实际的 .NET 8.0.34 ARM64 运行时（非 .NET 11）上跑完当时全部 62 项单元测试；动态生成的自定义 Provider 名称/GUID、自描述事件、Keywords/Level 过滤、启用/停用通知全部通过。WPF 窗口也在 .NET 8 运行时下实际启动并点击“发送”验证，不再需要 .NET 11。
+- v1.3.0 日志验证：真实启动 WPF 后，在本地受限环境自动回退到程序目录 `logs\EtwMarker.log`，日志实际包含启动版本/运行时/PID、默认配置加载、Emitter 创建、初始采集状态、4 条热键注册、点击“发送”产生的 `[WARN] Marker ... outcome="NoListener"`、复制 xperf 标识和 `App: Stopped`；正常退出，随后用 `Get-Content` 从磁盘读到完整记录。日志写入失败路径由单元测试覆盖，不阻断业务。
 - 当前会话不是管理员，`logman`/`wpr` 拒绝启动 ETW 会话，因此**没有在本机实际产出一个包含本工具事件的 ETL 并在 WPA 中打开**；ETW 内核态落盘由 Windows 标准 ETW 机制负责，WPR 配置已能被 WPR 解析到 profile 名称。首次使用请在有管理员权限的终端按“快速开始”验证一次贵环境的采集链路。
 
 ## 项目结构
@@ -285,6 +339,7 @@ EtwMarker/
 │  ├─ ProviderSettings.cs / EventDefinition.cs / MarkerConfiguration.cs
 │  ├─ Validation/ConfigurationValidator.cs
 │  ├─ Storage/ConfigurationStore.cs    # 原子 JSON 存储、路径解析/回退
+│  ├─ Logging/                         # 零依赖有界文件日志、UTF-8 行格式、日志路径解析
 │  ├─ Hotkeys/                         # 热键解析、虚拟键表、Win32 RegisterHotKey
 │  ├─ Emission/EtwMarkerEmitter.cs     # 动态 Provider + 自描述 ETW 事件
 │  └─ CaptureCommandBuilder.cs
@@ -293,7 +348,7 @@ EtwMarker/
 │  ├─ SettingsWindow.xaml(.cs)         # 设置编辑、快捷键录入、校验
 │  ├─ Themes/Styles.xaml
 │  └─ ViewModels/
-└─ tests/EtwMarker.Tests/              # 零依赖测试运行器与 62 项测试
+└─ tests/EtwMarker.Tests/              # 零依赖测试运行器与 73 项测试
 ```
 
 ## 设计取舍
